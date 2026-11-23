@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New Tab</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="glow"></div>
+<main id="app">
+  <section class="hero">
+    <p class="eyebrow"><span id="badge" class="badge"></span><span id="tagline"></span></p>
+    <h1 id="greeting"></h1>
+    <p id="date" class="date"></p>
+    <div id="time" class="time"></div>
+    <form id="search" class="search" action="https://www.google.com/search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input name="q" placeholder="Cari di Google atau ketik URL" autocomplete="off" autofocus>
+    </form>
+  </section>
+  <section id="links" class="links"></section>
+  <section id="cards" class="cards"></section>
+</main>
+<script src="profile.js"></script>
+<script src="env.js"></script>
+<script src="config.js"></script>
+<script src="data/ielts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
