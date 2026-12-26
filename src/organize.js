@@ -62,6 +62,9 @@ function categoryOfFolder(node) {
 
 const bm = typeof chrome !== "undefined" ? chrome.bookmarks : undefined;
 
+const LOCK = "bookmark-organize";
+const withLock = (fn) => (typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request(LOCK, fn) : fn());
+
 async function getState() {
   const s = await chrome.storage.local.get(ORG_KEY);
   return s[ORG_KEY] || null;
@@ -71,7 +74,9 @@ async function organizeBookmarks() {
   const [root] = await bm.getTree();
   const bar = root.children.find((c) => c.id === "1") || root.children[0];
   const other = root.children.find((c) => c.id === "2") || root.children[1];
-  const log = { version: ORG_VERSION, at: new Date().toISOString(), moves: [], created: [], counts: {} };
+  const log = { version: ORG_VERSION, at: new Date().toISOString(), moves: [], created: [], counts: {}, partial: true };
+  const save = () => chrome.storage.local.set({ [ORG_KEY]: log });
+  await save();
 
   const existingNames = new Set(bar.children.filter((c) => !c.url).map((c) => c.title));
   const catNames = new Set(CATEGORIES.map(([n]) => n));
@@ -104,7 +109,7 @@ async function organizeBookmarks() {
     if (!needed.has(name) && !existingNames.has(name)) continue;
     const existing = bar.children.find((c) => !c.url && c.title === name);
     const f = existing || await bm.create({ parentId: bar.id, title: name, index: idx });
-    if (!existing) log.created.push(f.id);
+    if (!existing) { log.created.push(f.id); await save(); }
     folders[name] = f.id;
     idx++;
   }
@@ -113,10 +118,12 @@ async function organizeBookmarks() {
   if (plan.some(([, , dup]) => dup)) {
     dupFolder = await bm.create({ parentId: folders["Lainnya"], title: "Duplikat (cek & hapus manual)" });
     log.created.push(dupFolder.id);
+    await save();
   }
   for (const [node, cat, dup] of plan) {
     const [cur] = await bm.get(node.id);
     log.moves.push({ id: cur.id, parentId: cur.parentId, index: cur.index });
+    await save();
     await bm.move(node.id, { parentId: dup ? dupFolder.id : folders[cat] });
     const k = dup ? "Duplikat" : cat;
     log.counts[k] = (log.counts[k] || 0) + 1;
@@ -124,40 +131,60 @@ async function organizeBookmarks() {
   for (const [title, url] of wanted) {
     const b = await bm.create({ parentId: folders["Portfolio"], title, url });
     log.created.push(b.id);
+    await save();
     log.counts["Portfolio (baru)"] = (log.counts["Portfolio (baru)"] || 0) + 1;
   }
 
-  await chrome.storage.local.set({ [ORG_KEY]: log });
+  delete log.partial;
+  await save();
   return log;
 }
 
-async function undoOrganize() {
-  const log = await getState();
-  if (!log || log.undone) return false;
+async function revertLog(log) {
   for (const m of [...log.moves].reverse()) {
     try { await bm.move(m.id, { parentId: m.parentId, index: m.index }); } catch (e) { console.warn("undo move", m, e); }
   }
-  for (const id of [...log.created].reverse()) {
+  for (const id of [...(log.created || [])].reverse()) {
     try {
       const [n] = await bm.get(id);
       if (n.url) await bm.remove(id);
       else if (!(await bm.getChildren(id)).length) await bm.remove(id);
     } catch (e) { console.warn("undo remove", id, e); }
   }
-  log.undone = new Date().toISOString();
-  await chrome.storage.local.set({ [ORG_KEY]: log });
-  return true;
+}
+
+function undoOrganize(at) {
+  return withLock(async () => {
+    const log = await getState();
+    if (!log || log.undone || (at && log.at !== at)) return false;
+    await revertLog(log);
+    log.undone = new Date().toISOString();
+    await chrome.storage.local.set({ [ORG_KEY]: log });
+    return true;
+  });
+}
+
+function dismissOrganize(at) {
+  return withLock(async () => {
+    const log = await getState();
+    if (!log || log.at !== at || log.undone) return;
+    log.dismissed = true;
+    await chrome.storage.local.set({ [ORG_KEY]: log });
+  });
 }
 
 async function autoOrganizeOnce() {
   if (typeof chrome === "undefined" || !chrome.bookmarks || !chrome.storage) return null;
-  const s = await getState();
-  if (s && s.version === ORG_VERSION) return { log: s, ran: false };
-  return { log: await organizeBookmarks(), ran: true };
+  return withLock(async () => {
+    const s = await getState();
+    if (s && s.version === ORG_VERSION) return { log: s, ran: false };
+    return { log: await organizeBookmarks(), ran: true };
+  });
 }
 
 const MAINT_KEY = "bookmarkMaint";
 const MAINT_EVERY = 6 * 3600000;
+const KEEP_KEY = "bookmarkMaintKeep";
 const HALF_LIFE_DAYS = 14;
 const normUrl = (u) => u.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
 const SKIP_HOST = /^(localhost|127\.0\.0\.1|newtab|extensions)$|(^|\.)google\.[a-z.]+$/;
@@ -194,19 +221,23 @@ function scoreNode(node, u) {
   return s.length ? Math.max(...s) + 0.1 * s.reduce((a, b) => a + b, 0) : 0;
 }
 
-async function placeInOrder(parentId, ids) {
+async function placeInOrder(parentId, ids, move) {
   let moved = 0;
   for (let i = 0; i < ids.length; i++) {
     const kids = await bm.getChildren(parentId);
     if (kids[i] && kids[i].id === ids[i]) continue;
-    await bm.move(ids[i], { parentId, index: i });
+    await move(ids[i], { parentId, index: i });
     moved++;
   }
   return moved;
 }
 
-async function maintainBookmarks(force = false) {
-  if (typeof chrome === "undefined" || !bm || !chrome.storage) return null;
+function maintainBookmarks(force = false) {
+  if (typeof chrome === "undefined" || !bm || !chrome.storage) return Promise.resolve(null);
+  return withLock(() => maintainLocked(force));
+}
+
+async function maintainLocked(force) {
   const org = await getState();
   if (!org || org.undone) return null;
   const prev = (await chrome.storage.local.get(MAINT_KEY))[MAINT_KEY];
@@ -218,16 +249,31 @@ async function maintainBookmarks(force = false) {
   const other = root.children.find((c) => c.id === "2") || root.children[1];
   const catNames = CATEGORIES.map(([n]) => n);
   const folderOf = (name) => bar.children.find((c) => !c.url && c.title === name);
-  const log = { at: new Date().toISOString(), filed: [], reordered: 0 };
+  const log = { at: new Date().toISOString(), filed: [], reordered: 0, moves: [], created: [], filedIds: [] };
+  const save = () => chrome.storage.local.set({ [MAINT_KEY]: log });
+  await save();
+  const keep = new Set((await chrome.storage.local.get(KEEP_KEY))[KEEP_KEY] || []);
+  const move = async (id, dest) => {
+    const [cur] = await bm.get(id);
+    log.moves.push({ id, parentId: cur.parentId, index: cur.index });
+    await save();
+    await bm.move(id, dest);
+  };
 
   for (const parent of [bar, other]) {
     for (const node of parent.children || []) {
-      if (!node.url) continue;
+      if (!node.url || keep.has(node.id)) continue;
       const cat = categoryOfUrl(node.url);
       let f = folderOf(cat);
-      if (!f) { f = await bm.create({ parentId: bar.id, title: cat }); bar.children.push(f); }
-      await bm.move(node.id, { parentId: f.id });
+      if (!f) {
+        f = await bm.create({ parentId: bar.id, title: cat });
+        bar.children.push(f);
+        log.created.push(f.id);
+        await save();
+      }
+      await move(node.id, { parentId: f.id });
       log.filed.push(`${node.title || hostOf(node.url)} → ${cat}`);
+      log.filedIds.push(node.id);
     }
   }
 
@@ -240,15 +286,29 @@ async function maintainBookmarks(force = false) {
       const folders = kids.filter((k) => !k.url);
       const links = kids.filter((k) => k.url).map((k, i) => [k, scoreNode(k, u), i])
         .sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(([k]) => k);
-      log.reordered += await placeInOrder(f.id, [...links, ...folders].map((k) => k.id));
+      log.reordered += await placeInOrder(f.id, [...links, ...folders].map((k) => k.id), move);
     }
     const ranked = cats.map((f, i) => [f, f.title === "Portfolio" ? Infinity : f.title === "Lainnya" ? -Infinity : scoreNode(f, u), i])
       .sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(([f]) => f.id);
-    log.reordered += await placeInOrder(freshBar.id, ranked);
+    log.reordered += await placeInOrder(freshBar.id, ranked, move);
   }
 
-  await chrome.storage.local.set({ [MAINT_KEY]: log });
+  log.done = true;
+  await save();
   return log;
+}
+
+function undoMaintenance(at) {
+  return withLock(async () => {
+    const log = (await chrome.storage.local.get(MAINT_KEY))[MAINT_KEY];
+    if (!log || log.at !== at || log.undone || !log.moves) return false;
+    await revertLog(log);
+    const keep = new Set((await chrome.storage.local.get(KEEP_KEY))[KEEP_KEY] || []);
+    (log.filedIds || []).forEach((id) => keep.add(id));
+    log.undone = new Date().toISOString();
+    await chrome.storage.local.set({ [MAINT_KEY]: log, [KEEP_KEY]: [...keep] });
+    return true;
+  });
 }
 
 async function frequentSites(limit = 8) {

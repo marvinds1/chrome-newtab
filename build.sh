@@ -25,7 +25,7 @@ for key in profesional pribadi; do
 {
   "manifest_version": 3,
   "name": "$title",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "New tab lokal profile $label: shortcut, progres IELTS & roadmap S2.",
   "chrome_url_overrides": { "newtab": "newtab.html" },
   "permissions": [$perms]

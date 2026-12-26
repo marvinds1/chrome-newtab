@@ -209,9 +209,16 @@ async function runMaintenance() {
   try { log = await maintainBookmarks(); } catch (e) { return console.warn("maintain", e); }
   if (!log || !log.filed.length || !$("notice").hidden) return;
   const ok = el("button", null, "Oke");
+  const undo = el("button", "ghost", "Undo");
   ok.onclick = () => { $("notice").hidden = true; };
+  undo.onclick = async () => {
+    undo.disabled = ok.disabled = true;
+    let done = false;
+    try { done = await undoMaintenance(log.at); } catch (e) { console.warn("undo maintain", e); }
+    notice(done ? "Bookmark dikembalikan; bookmark itu tidak akan difile otomatis lagi." : "Tidak bisa di-undo: sudah di-undo atau ada perapian yang lebih baru.");
+  };
   const shown = log.filed.slice(0, 4).join(" · ") + (log.filed.length > 4 ? ` · +${log.filed.length - 4} lagi` : "");
-  notice(`Bookmark baru difile otomatis: ${shown}.`, [ok]);
+  notice(`Bookmark baru difile otomatis: ${shown}.`, [ok, undo]);
 }
 
 async function showOrganizeNotice() {
@@ -226,14 +233,14 @@ async function showOrganizeNotice() {
   const ok = el("button", null, "Oke");
   const undo = el("button", "ghost", "Undo");
   ok.onclick = async () => {
-    res.log.dismissed = true;
-    await chrome.storage.local.set({ [ORG_KEY]: res.log });
+    ok.disabled = true;
+    await dismissOrganize(res.log.at);
     $("notice").hidden = true;
   };
   undo.onclick = async () => {
     undo.disabled = ok.disabled = true;
-    await undoOrganize();
-    notice("Bookmarks dikembalikan ke susunan semula.");
+    const done = await undoOrganize(res.log.at);
+    notice(done ? "Bookmarks dikembalikan ke susunan semula." : "Sudah di-undo sebelumnya (mungkin dari tab lain).");
   };
   notice(`Bookmarks dirapikan ke folder di Bookmarks bar — ${parts || "tidak ada yang perlu dipindah"}.`, [ok, undo]);
 }
