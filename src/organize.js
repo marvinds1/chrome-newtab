@@ -160,7 +160,7 @@ async function revertLog(log) {
 function undoOrganize(at) {
   return withLock(async () => {
     const log = await getState();
-    if (!log || log.undone || (at && log.at !== at)) return false;
+    if (!log || log.undone || log.dismissed || (at && log.at !== at)) return false;
     await revertLog(log);
     log.undone = new Date().toISOString();
     await chrome.storage.local.set({ [ORG_KEY]: log });

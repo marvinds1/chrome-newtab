@@ -246,7 +246,7 @@ async function showOrganizeNotice() {
   undo.onclick = async () => {
     undo.disabled = ok.disabled = true;
     const done = await undoOrganize(res.log.at);
-    notice(done ? "Bookmarks dikembalikan ke susunan semula." : "Sudah di-undo sebelumnya (mungkin dari tab lain).");
+    notice(done ? "Bookmarks dikembalikan ke susunan semula." : "Tidak bisa di-undo: sudah di-undo atau sudah di-Oke (mungkin dari tab lain).");
   };
   notice(res.log.partial
     ? `Perapian bookmarks terputus di tengah (${parts || "belum ada yang dipindah"}). Undo untuk mengembalikan, atau Oke untuk membiarkan.`
