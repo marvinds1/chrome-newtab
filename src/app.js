@@ -207,10 +207,14 @@ async function renderFrequent() {
 async function runMaintenance() {
   let log;
   try { log = await maintainBookmarks(); } catch (e) { return console.warn("maintain", e); }
-  if (!log || !log.filed.length || !$("notice").hidden) return;
+  if (!log || !$("notice").hidden || !(log.filed.length || log.interrupted)) return;
   const ok = el("button", null, "Oke");
   const undo = el("button", "ghost", "Undo");
-  ok.onclick = () => { $("notice").hidden = true; };
+  ok.onclick = async () => {
+    ok.disabled = true;
+    if (log.interrupted) await ackMaintenance(log.at);
+    $("notice").hidden = true;
+  };
   undo.onclick = async () => {
     undo.disabled = ok.disabled = true;
     let done = false;
@@ -218,7 +222,9 @@ async function runMaintenance() {
     notice(done ? "Bookmark dikembalikan; bookmark itu tidak akan difile otomatis lagi." : "Tidak bisa di-undo: sudah di-undo atau ada perapian yang lebih baru.");
   };
   const shown = log.filed.slice(0, 4).join(" · ") + (log.filed.length > 4 ? ` · +${log.filed.length - 4} lagi` : "");
-  notice(`Bookmark baru difile otomatis: ${shown}.`, [ok, undo]);
+  notice(log.interrupted
+    ? "Perapian bookmark otomatis sebelumnya terputus di tengah. Undo untuk mengembalikan, atau Oke untuk membiarkan."
+    : `Bookmark baru difile otomatis: ${shown}.`, [ok, undo]);
 }
 
 async function showOrganizeNotice() {
@@ -242,7 +248,9 @@ async function showOrganizeNotice() {
     const done = await undoOrganize(res.log.at);
     notice(done ? "Bookmarks dikembalikan ke susunan semula." : "Sudah di-undo sebelumnya (mungkin dari tab lain).");
   };
-  notice(`Bookmarks dirapikan ke folder di Bookmarks bar — ${parts || "tidak ada yang perlu dipindah"}.`, [ok, undo]);
+  notice(res.log.partial
+    ? `Perapian bookmarks terputus di tengah (${parts || "belum ada yang dipindah"}). Undo untuk mengembalikan, atau Oke untuk membiarkan.`
+    : `Bookmarks dirapikan ke folder di Bookmarks bar — ${parts || "tidak ada yang perlu dipindah"}.`, [ok, undo]);
 }
 
 function notice(text, buttons = []) {

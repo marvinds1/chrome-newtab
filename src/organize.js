@@ -142,7 +142,11 @@ async function organizeBookmarks() {
 
 async function revertLog(log) {
   for (const m of [...log.moves].reverse()) {
-    try { await bm.move(m.id, { parentId: m.parentId, index: m.index }); } catch (e) { console.warn("undo move", m, e); }
+    try {
+      const [cur] = await bm.get(m.id);
+      const index = cur.parentId === m.parentId && cur.index < m.index ? m.index + 1 : m.index;
+      await bm.move(m.id, { parentId: m.parentId, index });
+    } catch (e) { console.warn("undo move", m, e); }
   }
   for (const id of [...(log.created || [])].reverse()) {
     try {
@@ -239,8 +243,9 @@ function maintainBookmarks(force = false) {
 
 async function maintainLocked(force) {
   const org = await getState();
-  if (!org || org.undone) return null;
+  if (!org || org.undone || !org.dismissed) return null;
   const prev = (await chrome.storage.local.get(MAINT_KEY))[MAINT_KEY];
+  if (prev && !prev.done && !prev.undone && !prev.acked && prev.moves && prev.moves.length) return { ...prev, interrupted: true };
   if (!force && prev && Date.now() - Date.parse(prev.at) < MAINT_EVERY) return null;
 
   const u = await usageScores();
@@ -298,10 +303,20 @@ async function maintainLocked(force) {
   return log;
 }
 
+function ackMaintenance(at) {
+  return withLock(async () => {
+    const log = (await chrome.storage.local.get(MAINT_KEY))[MAINT_KEY];
+    if (!log || log.at !== at || log.undone) return;
+    log.acked = true;
+    await chrome.storage.local.set({ [MAINT_KEY]: log });
+  });
+}
+
 function undoMaintenance(at) {
   return withLock(async () => {
     const log = (await chrome.storage.local.get(MAINT_KEY))[MAINT_KEY];
-    if (!log || log.at !== at || log.undone || !log.moves) return false;
+    const org = await getState();
+    if (!log || log.at !== at || log.undone || !log.moves || !org || org.undone) return false;
     await revertLog(log);
     const keep = new Set((await chrome.storage.local.get(KEEP_KEY))[KEEP_KEY] || []);
     (log.filedIds || []).forEach((id) => keep.add(id));
