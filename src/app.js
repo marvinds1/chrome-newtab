@@ -37,7 +37,7 @@ function renderLinks(p, email) {
   $("links").replaceChildren(...p.groups.map((g) => {
     const wrap = el("div", "group");
     const tiles = el("div", "tiles");
-    g.links.forEach(([name, url]) => {
+    g.links.filter(([, url]) => url).forEach(([name, url]) => {
       const href = url.replace("{account}", encodeURIComponent(email));
       const a = el("a", "tile");
       a.href = href;
@@ -183,4 +183,78 @@ function tick() {
   $("cards").replaceChildren(...cards.map((c) => builders[c]()));
   tick();
   setInterval(tick, 10000);
+  if (typeof autoOrganizeOnce === "function") showOrganizeNotice().then(runMaintenance);
+  if (typeof frequentSites === "function") renderFrequent();
 })();
+
+async function renderFrequent() {
+  let sites = [];
+  try { sites = await frequentSites(8); } catch (e) { console.warn("frequent", e); }
+  if (!sites.length) return;
+  const wrap = el("div", "group");
+  const tiles = el("div", "tiles");
+  sites.forEach(([name, url]) => {
+    const a = el("a", "tile");
+    a.href = url;
+    a.title = url;
+    a.append(iconFor(name, url), el("span", null, name));
+    tiles.append(a);
+  });
+  wrap.append(el("h2", null, "Sering dibuka"), tiles);
+  $("links").prepend(wrap);
+}
+
+async function runMaintenance() {
+  let log;
+  try { log = await maintainBookmarks(); } catch (e) { return console.warn("maintain", e); }
+  if (!log || !$("notice").hidden || !(log.filed.length || log.interrupted)) return;
+  const ok = el("button", null, "Oke");
+  const undo = el("button", "ghost", "Undo");
+  ok.onclick = async () => {
+    ok.disabled = true;
+    if (log.interrupted) await ackMaintenance(log.at);
+    $("notice").hidden = true;
+  };
+  undo.onclick = async () => {
+    undo.disabled = ok.disabled = true;
+    let done = false;
+    try { done = await undoMaintenance(log.at); } catch (e) { console.warn("undo maintain", e); }
+    notice(done ? "Bookmark dikembalikan; bookmark itu tidak akan difile otomatis lagi." : "Tidak bisa di-undo: sudah di-undo atau ada perapian yang lebih baru.");
+  };
+  const shown = log.filed.slice(0, 4).join(" · ") + (log.filed.length > 4 ? ` · +${log.filed.length - 4} lagi` : "");
+  notice(log.interrupted
+    ? "Perapian bookmark otomatis sebelumnya terputus di tengah. Undo untuk mengembalikan, atau Oke untuk membiarkan."
+    : `Bookmark baru difile otomatis: ${shown}.`, [ok, undo]);
+}
+
+async function showOrganizeNotice() {
+  let res;
+  try { res = await autoOrganizeOnce(); } catch (e) {
+    console.error("organize", e);
+    return notice("Gagal merapikan bookmarks: " + e.message);
+  }
+  if (!res || res.log.undone || res.log.dismissed) return;
+  const c = res.log.counts;
+  const parts = Object.entries(c).map(([k, v]) => `${k} ${v}`).join(" · ");
+  const ok = el("button", null, "Oke");
+  const undo = el("button", "ghost", "Undo");
+  ok.onclick = async () => {
+    ok.disabled = true;
+    await dismissOrganize(res.log.at);
+    $("notice").hidden = true;
+  };
+  undo.onclick = async () => {
+    undo.disabled = ok.disabled = true;
+    const done = await undoOrganize(res.log.at);
+    notice(done ? "Bookmarks dikembalikan ke susunan semula." : "Tidak bisa di-undo: sudah di-undo atau sudah di-Oke (mungkin dari tab lain).");
+  };
+  notice(res.log.partial
+    ? `Perapian bookmarks terputus di tengah (${parts || "belum ada yang dipindah"}). Undo untuk mengembalikan, atau Oke untuk membiarkan.`
+    : `Bookmarks dirapikan ke folder di Bookmarks bar — ${parts || "tidak ada yang perlu dipindah"}.`, [ok, undo]);
+}
+
+function notice(text, buttons = []) {
+  const n = $("notice");
+  n.replaceChildren(el("span", null, text), ...buttons);
+  n.hidden = false;
+}
