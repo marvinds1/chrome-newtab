@@ -41,16 +41,29 @@ const CONFIG = {
           ["Calendar", "https://calendar.google.com/calendar/r?authuser={account}"],
           ["Drive", "https://drive.google.com/drive/my-drive?authuser={account}"],
           ["Photos", "https://photos.google.com/?authuser={account}"],
-          ["YouTube", "https://www.youtube.com/"],
+          ["Notion", "https://www.notion.so/"],
           ["WhatsApp", "https://web.whatsapp.com/"],
-          ["ChatGPT", "https://chatgpt.com/"],
-          ["Claude", "https://claude.ai/"]
+          ["YouTube", "https://www.youtube.com/"]
         ]},
-        { title: "Belajar", links: [
+        { title: "Belajar IELTS & S2", links: [
           ["Tracker IELTS", "data/ielts-dashboard.html"],
           ["Anki", "https://ankiweb.net/decks"],
           ["BBC English", "https://www.bbc.co.uk/learningenglish"],
-          ["Notion", "https://www.notion.so/"]
+          ["IELTS", "https://ielts.org/"]
+        ]},
+        { title: "Portfolio & proyek", links: [
+          ["Website saya", ENV.WEBSITE_URL],
+          ["GitHub", ENV.GITHUB_URL || "https://github.com/"],
+          ["LinkedIn", ENV.LINKEDIN_URL || "https://www.linkedin.com/"],
+          ["Hugging Face", ENV.HF_URL],
+          ["Kaggle", ENV.KAGGLE_URL],
+          ["Vercel", "https://vercel.com/dashboard"],
+          ["Supabase", "https://supabase.com/dashboard/projects"]
+        ]},
+        { title: "AI", links: [
+          ["Claude", "https://claude.ai/"],
+          ["ChatGPT", "https://chatgpt.com/"],
+          ["Gemini", "https://gemini.google.com/?authuser={account}"]
         ]}
       ]
     }

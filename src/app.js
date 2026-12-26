@@ -37,7 +37,7 @@ function renderLinks(p, email) {
   $("links").replaceChildren(...p.groups.map((g) => {
     const wrap = el("div", "group");
     const tiles = el("div", "tiles");
-    g.links.forEach(([name, url]) => {
+    g.links.filter(([, url]) => url).forEach(([name, url]) => {
       const href = url.replace("{account}", encodeURIComponent(email));
       const a = el("a", "tile");
       a.href = href;
@@ -183,4 +183,63 @@ function tick() {
   $("cards").replaceChildren(...cards.map((c) => builders[c]()));
   tick();
   setInterval(tick, 10000);
+  if (typeof autoOrganizeOnce === "function") showOrganizeNotice().then(runMaintenance);
+  if (typeof frequentSites === "function") renderFrequent();
 })();
+
+async function renderFrequent() {
+  let sites = [];
+  try { sites = await frequentSites(8); } catch (e) { console.warn("frequent", e); }
+  if (!sites.length) return;
+  const wrap = el("div", "group");
+  const tiles = el("div", "tiles");
+  sites.forEach(([name, url]) => {
+    const a = el("a", "tile");
+    a.href = url;
+    a.title = url;
+    a.append(iconFor(name, url), el("span", null, name));
+    tiles.append(a);
+  });
+  wrap.append(el("h2", null, "Sering dibuka"), tiles);
+  $("links").prepend(wrap);
+}
+
+async function runMaintenance() {
+  let log;
+  try { log = await maintainBookmarks(); } catch (e) { return console.warn("maintain", e); }
+  if (!log || !log.filed.length || !$("notice").hidden) return;
+  const ok = el("button", null, "Oke");
+  ok.onclick = () => { $("notice").hidden = true; };
+  const shown = log.filed.slice(0, 4).join(" · ") + (log.filed.length > 4 ? ` · +${log.filed.length - 4} lagi` : "");
+  notice(`Bookmark baru difile otomatis: ${shown}.`, [ok]);
+}
+
+async function showOrganizeNotice() {
+  let res;
+  try { res = await autoOrganizeOnce(); } catch (e) {
+    console.error("organize", e);
+    return notice("Gagal merapikan bookmarks: " + e.message);
+  }
+  if (!res || res.log.undone || res.log.dismissed) return;
+  const c = res.log.counts;
+  const parts = Object.entries(c).map(([k, v]) => `${k} ${v}`).join(" · ");
+  const ok = el("button", null, "Oke");
+  const undo = el("button", "ghost", "Undo");
+  ok.onclick = async () => {
+    res.log.dismissed = true;
+    await chrome.storage.local.set({ [ORG_KEY]: res.log });
+    $("notice").hidden = true;
+  };
+  undo.onclick = async () => {
+    undo.disabled = ok.disabled = true;
+    await undoOrganize();
+    notice("Bookmarks dikembalikan ke susunan semula.");
+  };
+  notice(`Bookmarks dirapikan ke folder di Bookmarks bar — ${parts || "tidak ada yang perlu dipindah"}.`, [ok, undo]);
+}
+
+function notice(text, buttons = []) {
+  const n = $("notice");
+  n.replaceChildren(el("span", null, text), ...buttons);
+  n.hidden = false;
+}

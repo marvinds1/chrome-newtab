@@ -17,3 +17,6 @@ New tab lokal untuk Chrome (unpacked extension). Satu sumber (`src/`), dibuild j
 1. `chrome://extensions` → **Developer mode** ON.
 2. **Load unpacked** → folder `dist/<profile>` sesuai tabel.
 3. Buka tab baru → "Keep it" jika Chrome bertanya.
+
+## Rapikan bookmarks (profile pribadi)
+`src/organize.js` jalan sekali saat new tab pribadi dibuka: isi Bookmarks bar & Other bookmarks dipindah ke folder kategori di Bookmarks bar (folder buatan sendiri dipindah utuh, URL duplikat → `Lainnya/Duplikat`), link portfolio dari `.env` ditambahkan bila belum ada. Tidak ada yang dihapus; banner di new tab punya tombol **Undo**. Aturan domain/kategori di `CATEGORIES`. Naikkan `ORG_VERSION` untuk menjalankan ulang.
